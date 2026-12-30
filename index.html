@@ -29,6 +29,7 @@ label{display:block;padding:8px 0}
   <select id="type" aria-label="Type"><option value="">Films and songs</option><option>Film</option><option>Song</option></select>
   <select id="status" aria-label="Status"><option value="">Any status</option><option>In progress</option><option>Blocked</option><option>Ready</option><option>Released</option></select>
 </div>
+<div id="undo" role="status" aria-live="polite"></div>
 <div id="list"></div>
 <details class="box">
   <summary>Add a release</summary>
@@ -45,50 +46,154 @@ const STEPS={Song:['Final mix','Cover art','Upload to distributor','Promo clip']
 const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('en-CA')};
 const make=(title,type,offset,done=0,extra={})=>({id:title,title,type,date:day(offset),done:STEPS[type].map((_,i)=>i<done),blocked:false,released:false,...extra});
 const SAMPLE=[make('Paper Moons','Song',5,3),make('The Last Signal','Film',18,1,{blocked:true}),make('Monsoon Loop','Song',32,4),make('Night Ferry','Film',-20,4,{released:true})];
-let items=SAMPLE,view='upcoming',openId=null;
-try{items=JSON.parse(localStorage.getItem('releases'))||SAMPLE}catch(e){}
+let items=SAMPLE,view='upcoming',openId=null,editId=null,lastDeleted=null;
+try{const saved=JSON.parse(localStorage.getItem('releases'));if(Array.isArray(saved))items=saved}catch(e){}
 const save=()=>{try{localStorage.setItem('releases',JSON.stringify(items))}catch(e){}};
 const $=s=>document.querySelector(s);
-const esc=s=>s.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
 const status=r=>r.released?'Released':r.blocked?'Blocked':r.done.every(Boolean)?'Ready':'In progress';
 const days=r=>Math.round((new Date(r.date)-new Date(day(0)))/864e5);
 const when=r=>{const n=days(r);return r.released?'Released '+r.date:n<0?`${-n} days overdue`:n===0?'Due today':`${n} days left`};
 const badge=r=>`<strong class="${status(r).split(' ').pop()==='progress'?'Progress':status(r)}">${status(r)}</strong>`;
 const count=r=>`${r.done.filter(Boolean).length} of ${r.done.length} done`;
+const blockerText=r=>status(r)==='Blocked'?(r.blocker||'').trim():'';
+const nextStep=r=>{if(r.released)return '';const i=STEPS[r.type].findIndex((_,idx)=>!r.done[idx]);return i===-1?'':STEPS[r.type][i]};
+const upcoming=()=>items.filter(r=>!r.released).sort((a,b)=>a.date.localeCompare(b.date));
+const cardById=id=>[...document.querySelectorAll('#list details')].find(d=>d.dataset.id===id);
+
+function renderNext(up=upcoming()){
+  const n=up[0];
+  if(!n){$('#next').innerHTML='<p>Nothing scheduled. Add a release below.</p>';return}
+  const note=blockerText(n);
+  $('#next').innerHTML=`<h2>Next: ${esc(n.title)}</h2><p>${when(n)}. ${badge(n)}${note?` — <span class="Blocked">${esc(note)}</span>`:''}</p><progress max="${n.done.length}" value="${n.done.filter(Boolean).length}" aria-label="Progress"></progress>`;
+}
+
+function renderUndo(){
+  $('#undo').innerHTML=lastDeleted
+    ?`<div class="box row" style="align-items:center"><span style="margin-right:auto">Deleted <b>${esc(lastDeleted.item.title)}</b>.</span><button type="button" data-action="undo">Undo</button><button type="button" data-action="dismiss">Dismiss</button></div>`
+    :'';
+}
 
 function render(){
-  const up=items.filter(r=>!r.released).sort((a,b)=>a.date.localeCompare(b.date));
-  const n=up[0];
-  $('#next').innerHTML=n?`<h2>Next: ${esc(n.title)}</h2><p>${when(n)}. ${badge(n)}</p><progress max="${n.done.length}" value="${n.done.filter(Boolean).length}" aria-label="Progress"></progress>`:'<p>Nothing scheduled. Add a release below.</p>';
+  const up=upcoming();
+  renderNext(up);
+  renderUndo();
   const type=$('#type').value,st=$('#status').value;
   const list=(view==='upcoming'?up:items.filter(r=>r.released).sort((a,b)=>b.date.localeCompare(a.date)))
     .filter(r=>(!type||r.type===type)&&(!st||status(r)===st));
-  $('#list').innerHTML=list.map(r=>`<details class="box" data-id="${esc(r.id)}" ${r.id===openId?'open':''}>
-    <summary><b>${esc(r.title)}</b> (${r.type})<br>${when(r)}. ${badge(r)}, ${count(r)}</summary>
-    ${STEPS[r.type].map((s,i)=>`<label><input type="checkbox" data-step="${i}" ${r.done[i]?'checked':''}> ${s}</label>`).join('')}
-    <label><input type="checkbox" data-flag="blocked" ${r.blocked?'checked':''}> Blocked</label>
-    <label><input type="checkbox" data-flag="released" ${r.released?'checked':''}> Released</label>
-  </details>`).join('')||'<p>No releases match. Change the filters or add one.</p>';
+  $('#list').innerHTML=list.map(r=>{
+    const note=blockerText(r),ns=nextStep(r);
+    const body=r.id===editId
+      ?`<form class="row" data-edit="${esc(r.id)}">
+          <input name="title" value="${esc(r.title)}" placeholder="Title" aria-label="Title" required>
+          <select name="type" aria-label="Type"><option ${r.type==='Song'?'selected':''}>Song</option><option ${r.type==='Film'?'selected':''}>Film</option></select>
+          <input name="date" type="date" value="${esc(r.date)}" aria-label="Release date" required>
+          <button type="submit">Save</button>
+          <button type="button" data-action="cancel">Cancel</button>
+        </form>`
+      :`${STEPS[r.type].map((s,i)=>`<label><input type="checkbox" data-step="${i}" ${r.done[i]?'checked':''}> ${esc(s)}</label>`).join('')}
+        <label><input type="checkbox" data-flag="blocked" ${r.blocked?'checked':''}> Blocked</label>
+        ${r.blocked?`<label>What's blocking it? <input type="text" data-blocker value="${esc(r.blocker||'')}" placeholder="Waiting for artwork"></label>`:''}
+        <label><input type="checkbox" data-flag="released" ${r.released?'checked':''}> Released</label>
+        <div class="row">
+          <button type="button" data-action="edit">Edit</button>
+          <button type="button" data-action="delete">Delete</button>
+        </div>`;
+    return `<details class="box" data-id="${esc(r.id)}" ${r.id===openId?'open':''}>
+      <summary><b>${esc(r.title)}</b> (${esc(r.type)})<br>${when(r)}. ${badge(r)}, ${count(r)}<span class="Blocked" data-blocker-note>${note?`<br>Blocking: ${esc(note)}`:''}</span>${ns?`<br>Next: ${esc(ns)}`:''}</summary>
+      ${body}
+    </details>`;
+  }).join('')||'<p>No releases match. Change the filters or add one.</p>';
 }
 $('#list').addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-action]');
+  if(btn){
+    const det=btn.closest('details');
+    if(!det)return;
+    const id=det.dataset.id,action=btn.dataset.action;
+    if(action==='edit'){
+      editId=id;openId=id;render();
+      cardById(id)?.querySelector('input[name="title"]')?.focus();
+    }else if(action==='cancel'){
+      editId=null;openId=id;render();
+    }else if(action==='delete'){
+      const idx=items.findIndex(x=>x.id===id);
+      if(idx===-1)return;
+      const [item]=items.splice(idx,1);
+      lastDeleted={item,index:idx};
+      if(openId===id)openId=null;
+      if(editId===id)editId=null;
+      save();render();
+      $('#undo button[data-action="undo"]')?.focus();
+    }
+    return;
+  }
   const s=e.target.closest('summary');
-  if(s){const d=s.parentElement;openId=d.open?null:d.dataset.id}
+  if(s){
+    const d=s.parentElement;
+    openId=d.open?null:d.dataset.id;
+    if(editId&&editId!==openId)editId=null;
+  }
 });
 $('#list').addEventListener('change',e=>{
-  const id=e.target.closest('details').dataset.id,r=items.find(x=>x.id===id),{step,flag}=e.target.dataset;
-  if(step!==undefined)r.done[step]=e.target.checked;else r[flag]=e.target.checked;
+  const det=e.target.closest('details');
+  if(!det)return;
+  const id=det.dataset.id,r=items.find(x=>x.id===id);
+  if(!r)return;
+  const {step,flag}=e.target.dataset;
+  if(step!==undefined)r.done[Number(step)]=e.target.checked;
+  else if(flag)r[flag]=e.target.checked;
+  else return;
+  if(flag==='released'&&e.target.checked&&view==='upcoming'&&editId===id)editId=null;
   openId=id;save();render();
+  if(flag==='blocked'&&e.target.checked)cardById(id)?.querySelector('[data-blocker]')?.focus();
+});
+$('#list').addEventListener('input',e=>{
+  if(!e.target.matches('[data-blocker]'))return;
+  const det=e.target.closest('details');
+  if(!det)return;
+  const r=items.find(x=>x.id===det.dataset.id);
+  if(!r)return;
+  r.blocker=e.target.value;
+  save();
+  const note=blockerText(r);
+  const noteEl=det.querySelector('[data-blocker-note]');
+  if(noteEl)noteEl.innerHTML=note?`<br>Blocking: ${esc(note)}`:'';
+  renderNext();
+});
+$('#list').addEventListener('submit',e=>{
+  if(!e.target.matches('form[data-edit]'))return;
+  e.preventDefault();
+  const id=e.target.dataset.edit,r=items.find(x=>x.id===id);
+  if(!r)return;
+  const f=new FormData(e.target);
+  const title=String(f.get('title')||'').trim(),type=f.get('type'),date=f.get('date');
+  if(!title||!date||!STEPS[type])return;
+  r.title=title;r.date=date;
+  if(r.type!==type){r.type=type;r.done=STEPS[type].map(()=>false)}
+  editId=null;openId=id;save();render();
+});
+$('#undo').addEventListener('click',e=>{
+  const btn=e.target.closest('button[data-action]');
+  if(!btn)return;
+  if(btn.dataset.action==='undo'&&lastDeleted){
+    items.splice(Math.min(lastDeleted.index,items.length),0,lastDeleted.item);
+    lastDeleted=null;save();render();
+  }else if(btn.dataset.action==='dismiss'){
+    lastDeleted=null;renderUndo();
+  }
 });
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
-  view=b.dataset.view;$('#status').value='';
+  view=b.dataset.view;editId=null;$('#status').value='';
   document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x===b));
   render();
 });
-$('#type').onchange=$('#status').onchange=render;
+$('#type').onchange=$('#status').onchange=()=>{editId=null;render()};
 $('#add').onsubmit=e=>{
   e.preventDefault();
-  const f=new FormData(e.target),type=f.get('type');
-  items.push({...make(f.get('title'),type,0),id:String(Date.now()),date:f.get('date')});
+  const f=new FormData(e.target),type=f.get('type'),title=String(f.get('title')||'').trim();
+  if(!title)return;
+  items.push({...make(title,type,0),id:String(Date.now()),date:f.get('date')});
   save();e.target.reset();render();
 };
 render();
