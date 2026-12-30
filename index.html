@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Release Tracker</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#fff;color:#1c1c1c}
+main{max-width:720px;margin:auto;padding:16px}
+button,input,select{font:inherit;padding:10px 14px;border:1px solid #aaa;border-radius:8px;background:#fff;color:inherit;min-height:44px}
+button{cursor:pointer}
+button[aria-pressed=true]{background:#1c1c1c;color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.box{border:1px solid #ccc;border-radius:12px;padding:16px;margin:12px 0}
+summary{cursor:pointer}
+progress{width:100%}
+label{display:block;padding:8px 0}
+.Blocked{color:#b00020}.Ready{color:#17663a}.Released{color:#555}.Progress{color:#8a5300}
+</style>
+</head>
+<body>
+<main>
+<h1>Release Tracker</h1>
+<section id="next" class="box"></section>
+<div class="row">
+  <button data-view="upcoming" aria-pressed="true">Upcoming</button>
+  <button data-view="past" aria-pressed="false">Past</button>
+  <select id="type" aria-label="Type"><option value="">Films and songs</option><option>Film</option><option>Song</option></select>
+  <select id="status" aria-label="Status"><option value="">Any status</option><option>In progress</option><option>Blocked</option><option>Ready</option><option>Released</option></select>
+</div>
+<div id="list"></div>
+<details class="box">
+  <summary>Add a release</summary>
+  <form id="add" class="row">
+    <input name="title" placeholder="Title" aria-label="Title" required>
+    <select name="type" aria-label="Type"><option>Song</option><option>Film</option></select>
+    <input name="date" type="date" aria-label="Release date" required>
+    <button>Add release</button>
+  </form>
+</details>
+</main>
+<script>
+const STEPS={Song:['Final mix','Cover art','Upload to distributor','Promo clip'],Film:['Final cut','Sound mix','Poster','Trailer']};
+const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('en-CA')};
+const make=(title,type,offset,done=0,extra={})=>({id:title,title,type,date:day(offset),done:STEPS[type].map((_,i)=>i<done),blocked:false,released:false,...extra});
+const SAMPLE=[make('Paper Moons','Song',5,3),make('The Last Signal','Film',18,1,{blocked:true}),make('Monsoon Loop','Song',32,4),make('Night Ferry','Film',-20,4,{released:true})];
+let items=SAMPLE,view='upcoming',openId=null;
+try{items=JSON.parse(localStorage.getItem('releases'))||SAMPLE}catch(e){}
+const save=()=>{try{localStorage.setItem('releases',JSON.stringify(items))}catch(e){}};
+const $=s=>document.querySelector(s);
+const esc=s=>s.replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const status=r=>r.released?'Released':r.blocked?'Blocked':r.done.every(Boolean)?'Ready':'In progress';
+const days=r=>Math.round((new Date(r.date)-new Date(day(0)))/864e5);
+const when=r=>{const n=days(r);return r.released?'Released '+r.date:n<0?`${-n} days overdue`:n===0?'Due today':`${n} days left`};
+const badge=r=>`<strong class="${status(r).split(' ').pop()==='progress'?'Progress':status(r)}">${status(r)}</strong>`;
+const count=r=>`${r.done.filter(Boolean).length} of ${r.done.length} done`;
+
+function render(){
+  const up=items.filter(r=>!r.released).sort((a,b)=>a.date.localeCompare(b.date));
+  const n=up[0];
+  $('#next').innerHTML=n?`<h2>Next: ${esc(n.title)}</h2><p>${when(n)}. ${badge(n)}</p><progress max="${n.done.length}" value="${n.done.filter(Boolean).length}" aria-label="Progress"></progress>`:'<p>Nothing scheduled. Add a release below.</p>';
+  const type=$('#type').value,st=$('#status').value;
+  const list=(view==='upcoming'?up:items.filter(r=>r.released).sort((a,b)=>b.date.localeCompare(a.date)))
+    .filter(r=>(!type||r.type===type)&&(!st||status(r)===st));
+  $('#list').innerHTML=list.map(r=>`<details class="box" data-id="${esc(r.id)}" ${r.id===openId?'open':''}>
+    <summary><b>${esc(r.title)}</b> (${r.type})<br>${when(r)}. ${badge(r)}, ${count(r)}</summary>
+    ${STEPS[r.type].map((s,i)=>`<label><input type="checkbox" data-step="${i}" ${r.done[i]?'checked':''}> ${s}</label>`).join('')}
+    <label><input type="checkbox" data-flag="blocked" ${r.blocked?'checked':''}> Blocked</label>
+    <label><input type="checkbox" data-flag="released" ${r.released?'checked':''}> Released</label>
+  </details>`).join('')||'<p>No releases match. Change the filters or add one.</p>';
+}
+$('#list').addEventListener('click',e=>{
+  const s=e.target.closest('summary');
+  if(s){const d=s.parentElement;openId=d.open?null:d.dataset.id}
+});
+$('#list').addEventListener('change',e=>{
+  const id=e.target.closest('details').dataset.id,r=items.find(x=>x.id===id),{step,flag}=e.target.dataset;
+  if(step!==undefined)r.done[step]=e.target.checked;else r[flag]=e.target.checked;
+  openId=id;save();render();
+});
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
+  view=b.dataset.view;$('#status').value='';
+  document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  render();
+});
+$('#type').onchange=$('#status').onchange=render;
+$('#add').onsubmit=e=>{
+  e.preventDefault();
+  const f=new FormData(e.target),type=f.get('type');
+  items.push({...make(f.get('title'),type,0),id:String(Date.now()),date:f.get('date')});
+  save();e.target.reset();render();
+};
+render();
+</script>
+</body>
+</html>
