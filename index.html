@@ -251,6 +251,7 @@ input[type=checkbox]{
   z-index:1;
   display:block;
   width:100%;
+  height:100%;
   aspect-ratio:3/4;
   object-fit:cover;
   border-radius:6px;
@@ -260,6 +261,95 @@ input[type=checkbox]{
     0 0 0 1px rgba(13,21,42,.6),
     0 -14px 36px rgba(246,232,196,.18),
     0 18px 34px rgba(0,0,0,.52);
+}
+/* Cover frame & hanko "Ready" seal */
+.cover-frame{
+  position:relative;
+  z-index:1;
+  display:block;
+  width:100%;
+  aspect-ratio:3/4;
+}
+.cover-frame.is-thumb{
+  width:54px;
+  flex-shrink:0;
+}
+.cover-frame.is-preview{
+  width:56px;
+  flex-shrink:0;
+}
+.cover-frame.is-dialog{
+  width:min(168px,52vw);
+  margin:0 auto 14px;
+}
+.cover-frame .stage-cover,
+.cover-frame .card-thumb,
+.cover-frame .cover-preview,
+.cover-frame .poster-art,
+.cover-frame .dialog-hero-cover{
+  width:100%;
+  height:100%;
+  margin:0;
+  display:block;
+}
+.hanko-ready{
+  position:absolute;
+  z-index:2;
+  right:10px;
+  bottom:10px;
+  padding:5px 9px;
+  border:2px solid #8a1d12;
+  border-radius:4px;
+  background:#b82e1e;
+  color:#f8f2e4;
+  font-family:var(--serif);
+  font-size:.78rem;
+  font-weight:700;
+  line-height:1;
+  letter-spacing:.12em;
+  text-transform:uppercase;
+  transform:rotate(-8deg);
+  transform-origin:center;
+  box-shadow:inset 0 0 0 1px rgba(248,242,228,.45),0 2px 6px rgba(13,21,42,.38);
+  pointer-events:none;
+  user-select:none;
+}
+.cover-frame.is-thumb .hanko-ready,
+.cover-frame.is-preview .hanko-ready{
+  right:3px;
+  bottom:3px;
+  padding:2px 3.5px;
+  border-width:1.5px;
+  border-radius:2px;
+  font-size:.46rem;
+  letter-spacing:.04em;
+  box-shadow:inset 0 0 0 .5px rgba(248,242,228,.45),0 1px 3px rgba(13,21,42,.35);
+}
+@keyframes hanko-press{
+  0%{
+    opacity:0;
+    transform:rotate(-16deg) scale(2.15);
+  }
+  42%{
+    opacity:1;
+    transform:rotate(-7deg) scale(.88);
+  }
+  65%{
+    opacity:1;
+    transform:rotate(-9deg) scale(1.06);
+  }
+  84%{
+    opacity:1;
+    transform:rotate(-8deg) scale(.97);
+  }
+  100%{
+    opacity:1;
+    transform:rotate(-8deg) scale(1);
+  }
+}
+.hanko-ready.is-stamping{
+  animation:hanko-press .62s cubic-bezier(.22,.61,.36,1) both;
+  transform-origin:center;
 }
 .stage-meta{
   min-width:0;
@@ -881,12 +971,13 @@ dialog.poster-dialog::backdrop{
     grid-template-columns:60px minmax(0,1fr) 24px;
     gap:14px;
   }
-  .card-thumb{
+  .card-thumb,
+  .cover-frame.is-thumb{
     width:60px;
   }
 }
 @media (prefers-reduced-motion:reduce){
-  *{transition:none!important}
+  *{transition:none!important;animation:none!important}
 }
 </style>
 </head>
@@ -978,7 +1069,7 @@ const SAMPLE=[
   make('Night Ferry','Film',-20,4,{released:true})
 ];
 
-let items=SAMPLE,view='upcoming',openId=null,editId=null,lastDeleted=null,coverErrors={},svgSeq=0;
+let items=SAMPLE,view='upcoming',openId=null,editId=null,lastDeleted=null,coverErrors={},svgSeq=0,stampId=null,stampTimer=null;
 try{
   const saved=JSON.parse(localStorage.getItem('releases'));
   if(Array.isArray(saved))items=saved;
@@ -1146,10 +1237,14 @@ function ukiyoSvg(r,cls){
 }
 
 function coverMarkup(r,cls){
-  if(isSafeCover(r.cover)){
-    return `<img class="${cls}" src="${esc(r.cover)}" alt="Cover art for ${esc(r.title)}">`;
-  }
-  return ukiyoSvg(r,cls);
+  const art=isSafeCover(r.cover)
+    ?`<img class="${cls}" src="${esc(r.cover)}" alt="Cover art for ${esc(r.title)}">`
+    :ukiyoSvg(r,cls);
+  const frameMod=cls==='card-thumb'?' is-thumb':cls==='cover-preview'?' is-preview':cls==='dialog-hero-cover'?' is-dialog':'';
+  const seal=status(r)==='Ready'
+    ?`<span class="hanko-ready${stampId===r.id?' is-stamping':''}" aria-hidden="true">Ready</span>`
+    :'';
+  return `<span class="cover-frame${frameMod}">${art}${seal}</span>`;
 }
 
 /* Client-side cover image resize using canvas (fits inside 480x640, JPEG 0.78) */
@@ -1374,21 +1469,27 @@ function render(){
   renderPosterDialog();
 }
 
+function clearStamp(){
+  stampId=null;
+  if(stampTimer){clearTimeout(stampTimer);stampTimer=null}
+}
+
 /* Shared interaction handlers for both #list (upcoming cards) and #poster-dialog (past posters) */
 function handleAction(action,id,container){
   if(action==='close-dialog'){
-    openId=null;editId=null;renderPosterDialog();
+    clearStamp();openId=null;editId=null;renderPosterDialog();
   }else if(action==='edit'){
-    editId=id;openId=id;render();
+    clearStamp();editId=id;openId=id;render();
     const target=view==='past'?$('#poster-dialog'):findCard(id);
     target?.querySelector('input[name="title"]')?.focus();
   }else if(action==='cancel'){
-    editId=null;openId=id;render();
+    clearStamp();editId=null;openId=id;render();
   }else if(action==='delete'){
     const idx=items.findIndex(x=>x.id===id);
     if(idx===-1)return;
     const [item]=items.splice(idx,1);
     delete coverErrors[id];
+    if(stampId===id)clearStamp();
     lastDeleted={item,index:idx};
     if(openId===id)openId=null;
     if(editId===id)editId=null;
@@ -1397,6 +1498,7 @@ function handleAction(action,id,container){
   }else if(action==='remove-cover'){
     const r=items.find(x=>x.id===id);
     if(!r)return;
+    clearStamp();
     delete r.cover;
     delete coverErrors[id];
     save();render();
@@ -1423,6 +1525,7 @@ async function handleCoverUpload(input,id){
     coverErrors[id]=err.message||'Could not load that image.';
   }
   openId=id;
+  clearStamp();
   render();
 }
 
@@ -1430,9 +1533,18 @@ function handleToggleChange(e,id){
   const r=items.find(x=>x.id===id);
   if(!r)return;
   const {step,flag}=e.target.dataset;
+  const wasStatus=status(r);
   if(step!==undefined)r.done[Number(step)]=e.target.checked;
   else if(flag)r[flag]=e.target.checked;
   else return;
+  const nowStatus=status(r);
+  if(step!==undefined&&e.target.checked&&wasStatus!=='Ready'&&nowStatus==='Ready'){
+    clearStamp();
+    stampId=id;
+    stampTimer=setTimeout(()=>{stampId=null;stampTimer=null},750);
+  }else if(stampId===id||nowStatus!=='Ready'){
+    if(stampId===id)clearStamp();
+  }
   if(flag==='released'){
     if(e.target.checked&&view==='upcoming'){if(editId===id)editId=null;if(openId===id)openId=null}
     if(!e.target.checked&&view==='past'){if(editId===id)editId=null;if(openId===id)openId=null}
@@ -1542,11 +1654,11 @@ $('#undo').addEventListener('click',e=>{
 
 /* View switch & filters */
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{
-  view=b.dataset.view;openId=null;editId=null;$('#status').value='';
+  clearStamp();view=b.dataset.view;openId=null;editId=null;$('#status').value='';
   document.querySelectorAll('[data-view]').forEach(x=>x.setAttribute('aria-pressed',x===b));
   render();
 });
-$('#type').onchange=$('#status').onchange=()=>{editId=null;if(view==='past')openId=null;render()};
+$('#type').onchange=$('#status').onchange=()=>{clearStamp();editId=null;if(view==='past')openId=null;render()};
 
 /* Add form (with optional cover resize) */
 let pendingAddCover=null;
