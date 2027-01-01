@@ -2,7 +2,7 @@
 
 A small dashboard for a film and music studio that shows what is releasing next, what is already out and the status of each.
 
-**Live demo:** https://release-tracker-black.vercel.app/
+**Live Link :** https://release-tracker-black.vercel.app/
 
 ## What it does
 - Lists upcoming, past and all releases, with search, type and status filters
