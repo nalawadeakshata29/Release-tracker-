@@ -1,16 +1,20 @@
-# My thinking
+My thinking
 
-**How I built it:** I picked the release tracker because it let me combine visual design with solving a real problem: what is releasing next, and what is holding it up? I started with a plain working version, then designed on top of it, testing and changing it in small steps.
+How I built it: I chose the release tracker because it combines visual design with a real problem: knowing what is releasing next and what is holding it up. I began with a plain working skeleton, then added design and features in small rounds, checking each one and changing what did not feel right. It is a single HTML file with CSS and JavaScript, deployed on Vercel.
 
-**UI/UX choices**
-- A record-player opening to make it feel like a music studio, not a spreadsheet.
-- Statuses are written as words, not shown by colour alone.
-- Upcoming and past are separate tabs, with filters close to the list.
-- Music starts only when the person asks, and song options stay tucked away.
-- I hid the taglines and shrank the player when the first page felt crowded.
+UI/UX choices
 
-**Tools:** Claude, Antigravity [add or remove any others you used, such as Codex].
+The first screen has a record player, so it feels like a music studio and not a spreadsheet.
+Each status is written in words, so you don't have to rely on colour.
+Upcoming and past releases are in separate tabs, with filters close by.
+Music plays only when you ask, and song choices stay hidden until you need them.
+The first page felt too full, so I removed some text and made the player smaller.
+I added a few extras: a record that slides out of its cover, colours that change with the song, and charts you can interact with.
 
-**What I'd add next:** a shared database for the whole team, a "why is it blocked?" note, release reminders and a checklist for each release.
+Tools: Claude for coding, pinterest for inspiration , GitHub for the code and Vercel for hosting.
 
-**What I learned from testing:** [ask one person to add and filter a release, then write what confused them and what you changed]
+What I'd add next: 
+A shared database, so the whole team sees the same releases.
+A "Why is it blocked?" note on each release.
+Login for team members, so only they can make changes.
+A history showing who changed what and when.
