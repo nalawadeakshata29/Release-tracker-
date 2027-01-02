@@ -11,10 +11,10 @@ Music plays only when you ask, and song choices stay hidden until you need them.
 The first page felt too full, so I removed some text and made the player smaller.
 I added a few extras: a record that slides out of its cover, colours that change with the song, and charts you can interact with.
 
-Tools: Claude for coding, pinterest for inspiration , GitHub for the code and Vercel for hosting.
+Tools: Claude for coding , GitHub for the code and Vercel for hosting.
 
 What I'd add next: 
-A shared database, so the whole team sees the same releases.
-A "Why is it blocked?" note on each release.
+The shared database, so the whole team sees the same releases.
+"Why is it blocked?" note on each release.
 Login for team members, so only they can make changes.
-A history showing who changed what and when.
+history showing who changed what and when.
